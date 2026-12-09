@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tax-first vs tax-free vehicle: break-even explorer</title>
+<meta name="claude:search" content="Interactive calculator comparing investing after-tax capital with a final tax on gains against a tax-free vehicle with a return penalty and tax on the whole sum at exit. Sliders for tax rates and penalty; a shaded winner map of return versus years that can be hovered and clicked, and a multiplier chart with tooltips. Similar to a pension plan versus taxable account comparison.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#fafaf8;--fg:#1d1d1b;--mut:#6b6b66;--card:#fff;--bd:#dcdcd6;--c1:#2a6fdb;--c2:#d9541e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--fg:#ececE8;--mut:#9a9a94;--card:#202020;--bd:#34342f;--c1:#6ea2ff;--c2:#ff8a5c}}
+:root[data-theme="dark"]{--bg:#161615;--fg:#ececE8;--mut:#9a9a94;--card:#202020;--bd:#34342f;--c1:#6ea2ff;--c2:#ff8a5c}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.35rem;margin:0 0 4px}
+p.sub{color:var(--mut);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 20px}
+label{display:block;font-size:.85rem;color:var(--mut)}
+.row{display:flex;align-items:center;gap:8px}
+.row input[type=range]{flex:1}
+.row input[type=number]{width:64px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:3px 5px}
+.eq{font-family:ui-monospace,Menlo,monospace;font-size:.82rem;color:var(--mut);overflow-x:auto;white-space:nowrap}
+.chart{position:relative;height:320px}
+#c1{cursor:crosshair;touch-action:pan-y}
+#ov1{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#tip1{position:absolute;display:none;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:6px 9px;font-size:.8rem;line-height:1.45;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap}
+h2{font-size:1rem;margin:0 0 2px}
+.note{font-size:.85rem;color:var(--mut);margin:0 0 8px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;opacity:.5;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main>
+<h1>Tax-first vs tax-free vehicle</h1>
+<p class="sub">Option 1: pay t1 now, invest, pay a on the gains at exit. Option 2: grow tax-free at r − c, pay t2 on the whole sum at exit.</p>
+
+<div class="card">
+<div class="grid" id="ctl"></div>
+<div class="eq" style="margin-top:10px">M₁ = (1−t₁)·[(1−a)(1+r)^y + a] &nbsp;|&nbsp; M₂ = (1−t₂)·(1+r−c)^y</div>
+</div>
+
+<div class="card">
+<h2>Break-even return vs years</h2>
+<p class="note">Shading shows which option ends with more money at each return and horizon; dots mark exact break-evens. Hover (or touch and drag) to read the values at a point. Click or tap to set the return r and the marked horizon.</p>
+<p class="note"><span class="sw" style="background:var(--c1)"></span> Option 1 wins &nbsp; <span class="sw" style="background:var(--c2)"></span> Option 2 wins</p>
+<div class="chart"><canvas id="c1"></canvas><canvas id="ov1"></canvas><div id="tip1"></div></div>
+</div>
+
+<div class="card">
+<h2>Capital multiplier vs years</h2>
+<p class="note" id="status"></p>
+<p class="note" id="sel"></p>
+<div class="chart"><canvas id="c2"></canvas></div>
+</div>
+</main>
+<script>
+const P={t1:{l:"t₁ tax up front (%)",v:30,min:0,max:60,s:.5},t2:{l:"t₂ tax on whole sum at exit (%)",v:15,min:0,max:60,s:.5},a:{l:"a tax on gains, option 1 (%)",v:19,min:0,max:60,s:.5},c:{l:"c return penalty, option 2 (pts)",v:0.5,min:0,max:5,s:.05},r:{l:"r return for multiplier chart (%)",v:5,min:0,max:60,s:.1},h:{l:"Horizon marked (years)",v:20,min:1,max:60,s:1},Y:{l:"Years shown",v:40,min:5,max:60,s:1},R:{l:"Max return shown, first chart (%)",v:20,min:1,max:50,s:1}};
+const ctl=document.getElementById("ctl"),val={},els={};
+let dq=0;const requestDraw=()=>{if(!dq)dq=requestAnimationFrame(()=>{dq=0;draw()})};
+for(const k in P){
+  const d=document.createElement("div"),p=P[k];
+  d.innerHTML=`<label for="n_${k}">${p.l}</label><div class="row"><input type="range" id="s_${k}" min="${p.min}" max="${p.max}" step="${p.s}" value="${p.v}"><input type="number" id="n_${k}" min="${p.min}" max="${p.max}" step="${p.s}" value="${p.v}"></div>`;
+  ctl.appendChild(d);val[k]=p.v;
+  const s=d.querySelector("#s_"+k),n=d.querySelector("#n_"+k);els[k]={s,n};
+  s.oninput=()=>{n.value=s.value;val[k]=+s.value;requestDraw()};
+  n.oninput=()=>{if(n.value==="")return;s.value=n.value;val[k]=+n.value;requestDraw()};
+}
+function setVal(k,v){const p=P[k];v=Math.min(p.max,Math.max(p.min,v));val[k]=v;els[k].s.value=v;els[k].n.value=v;requestDraw()}
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const M1=(y,r,v)=>(1-v.t1/100)*((1-v.a/100)*Math.pow(1+r,y)+v.a/100);
+const M2=(y,r,v)=>(1-v.t2/100)*Math.pow(Math.max(1+r-v.c/100,0),y);
+const fx=x=>x.toFixed(3)+"×",sg=x=>(x>=0?"+":"−")+Math.abs(x).toFixed(3)+"×";
+function roots(y,v){
+  const out=[],N=1000,R=.5,f=r=>M1(y,r,v)-M2(y,r,v);
+  let pr=0,pf=f(0);
+  for(let i=1;i<=N;i++){
+    const r=R*i/N,fr=f(r);
+    if(pf*fr<0){let lo=pr,hi=r,flo=pf;
+      for(let j=0;j<50;j++){const m=(lo+hi)/2,fm=f(m);if(fm*flo<=0)hi=m;else{lo=m;flo=fm}}
+      out.push((lo+hi)/2)}
+    pr=r;pf=fr}
+  return out}
+const c1el=document.getElementById("c1"),ov1=document.getElementById("ov1"),tip=document.getElementById("tip1");
+let ch1,ch2,hov=null;
+// Winner map is rendered once into an offscreen bitmap and only rebuilt when its inputs change.
+const reg={key:"",cv:document.createElement("canvas")};
+const region={id:"region",beforeDatasetsDraw(ch){
+  const a=ch.chartArea,x=ch.scales.x,y=ch.scales.y,v=val,s=4,k1=css("--c1"),k2=css("--c2");
+  const w=Math.max(1,Math.ceil((a.right-a.left)/s)),h=Math.max(1,Math.ceil((a.bottom-a.top)/s));
+  const key=[v.t1,v.t2,v.a,v.c,x.min,x.max,y.min,y.max,w,h,k1,k2].join("|");
+  if(key!==reg.key){reg.key=key;const cv=reg.cv;cv.width=w;cv.height=h;const g=cv.getContext("2d");
+    for(let i=0;i<w;i++){const yr=x.min+(x.max-x.min)*(i+.5)/w;
+      for(let j=0;j<h;j++){const r=(y.max-(y.max-y.min)*(j+.5)/h)/100;g.fillStyle=M1(yr,r,v)>M2(yr,r,v)?k1:k2;g.fillRect(i,j,1,1)}}}
+  const ctx=ch.ctx;ctx.save();ctx.globalAlpha=.3;ctx.imageSmoothingEnabled=false;ctx.drawImage(reg.cv,a.left,a.top,a.right-a.left,a.bottom-a.top);ctx.restore()}};
+const hmark={id:"hmark",afterDatasetsDraw(ch){
+  const hh=Math.min(val.h,Math.round(val.Y)),x=ch.scales.x.getPixelForValue(hh),a=ch.chartArea,c=ch.ctx;
+  c.save();c.strokeStyle=css("--mut");c.setLineDash([5,4]);c.beginPath();c.moveTo(x,a.top);c.lineTo(x,a.bottom);c.stroke();c.restore()}};
+
+function drawOv(){
+  const w=c1el.clientWidth,h=c1el.clientHeight,d=window.devicePixelRatio||1;
+  if(ov1.width!==Math.round(w*d)||ov1.height!==Math.round(h*d)){ov1.width=Math.round(w*d);ov1.height=Math.round(h*d)}
+  const g=ov1.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+  if(!ch1)return;
+  const X=ch1.scales.x,Yx=ch1.scales.y,a=ch1.chartArea,fg=css("--fg");
+  const sx=X.getPixelForValue(Math.min(val.h,Math.round(val.Y))),sy=Yx.getPixelForValue(val.r);
+  if(sy>=a.top&&sy<=a.bottom){g.beginPath();g.arc(sx,sy,6,0,7);g.fillStyle=css("--card");g.fill();g.lineWidth=2.5;g.strokeStyle=fg;g.stroke()}
+  if(hov){const hx=X.getPixelForValue(hov.y);
+    g.save();g.strokeStyle=fg;g.globalAlpha=.6;g.setLineDash([4,4]);g.lineWidth=1;g.beginPath();g.moveTo(hx,a.top);g.lineTo(hx,a.bottom);g.moveTo(a.left,hov.py);g.lineTo(a.right,hov.py);g.stroke();g.restore();
+    g.beginPath();g.arc(hx,hov.py,3.5,0,7);g.fillStyle=fg;g.fill()}
+}
+function showTip(){
+  if(!hov){tip.style.display="none";return}
+  const v=val,m1=M1(hov.y,hov.r,v),m2=M2(hov.y,hov.r,v),df=m1-m2,win=df>=0?1:2;
+  tip.innerHTML=`<b>Year ${hov.y} · r = ${(hov.r*100).toFixed(1)}%</b><br>Option 1: ${fx(m1)}<br>Option 2: ${fx(m2)}<br>Difference (1 − 2): ${sg(df)}<br><b style="color:var(--c${win})">Option ${win} wins</b>`;
+  tip.style.display="block";
+  const W=c1el.clientWidth,H=c1el.clientHeight,tw=tip.offsetWidth,th=tip.offsetHeight;
+  let l=hov.px+14,t=hov.py+14;if(l+tw>W)l=hov.px-tw-14;if(t+th>H)t=hov.py-th-14;
+  tip.style.left=Math.max(0,l)+"px";tip.style.top=Math.max(0,t)+"px"}
+let oq=0;const ovSched=()=>{if(!oq)oq=requestAnimationFrame(()=>{oq=0;drawOv();showTip()})};
+function pt(e){
+  if(!ch1)return null;
+  const r=c1el.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,a=ch1.chartArea,X=ch1.scales.x;
+  if(px<a.left||px>a.right||py<a.top||py>a.bottom)return null;
+  const y=Math.max(Math.round(X.min),Math.min(Math.round(X.max),Math.round(X.getValueForPixel(px))));
+  return{y,r:ch1.scales.y.getValueForPixel(py)/100,px,py}}
+c1el.addEventListener("pointermove",e=>{hov=pt(e);ovSched()});
+c1el.addEventListener("pointerdown",e=>{hov=pt(e);ovSched()});
+c1el.addEventListener("pointerleave",()=>{hov=null;ovSched()});
+c1el.addEventListener("click",e=>{const p=pt(e);if(!p)return;setVal("r",Math.round(p.r*1000)/10);setVal("h",p.y)});
+
+function draw(){
+  const v={...val},Y=Math.round(v.Y),r=v.r/100,fg=css("--fg"),mut=css("--mut"),bd=css("--bd"),c1=css("--c1"),c2=css("--c2");
+  const hh=Math.min(Math.round(v.h),Y);
+  const pts=[];
+  for(let y=1;y<=Y;y++)roots(y,v).forEach(x=>pts.push({x:y,y:x*100}));
+  const yrs=[...Array(Y+1).keys()],m1=yrs.map(y=>M1(y,r,v)),m2=yrs.map(y=>M2(y,r,v));
+  let runs=[],cur=null;
+  for(let y=1;y<=Y;y++){const w=m2[y]>m1[y]?2:1;if(cur&&cur.w===w)cur.e=y;else{cur={w,s:y,e:y};runs.push(cur)}}
+  document.getElementById("status").textContent=`At r = ${v.r}%: `+runs.map(q=>`Option ${q.w} leads in years ${q.s===q.e?q.s:q.s+"–"+q.e}`).join("; ")+".";
+  document.getElementById("sel").textContent=`Marked horizon, year ${hh}: Option 1 ${fx(m1[hh])}, Option 2 ${fx(m2[hh])}, difference (1 − 2) ${sg(m1[hh]-m2[hh])}.`;
+  const opt=(xt,yt)=>({responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{labels:{color:fg}}},scales:{x:{type:"linear",title:{display:true,text:xt,color:mut},ticks:{color:mut},grid:{color:bd}},y:{title:{display:true,text:yt,color:mut},ticks:{color:mut},grid:{color:bd}}}});
+  const o1=opt("Years","Break-even return r* (%)");
+  o1.events=[];o1.onResize=()=>ovSched();o1.plugins.legend.display=false;o1.plugins.tooltip={enabled:false};
+  o1.scales.y.min=0;o1.scales.y.max=v.R;o1.scales.x.min=1;o1.scales.x.max=Y;
+  const d1={datasets:[{label:"r*",data:pts,backgroundColor:fg,pointRadius:2.5}]};
+  const d2={labels:yrs,datasets:[{label:"Option 1 (tax first)",data:m1,borderColor:c1,backgroundColor:c1,pointRadius:0,borderWidth:2},{label:"Option 2 (tax-free vehicle)",data:m2,borderColor:c2,backgroundColor:c2,pointRadius:0,borderWidth:2}]};
+  const o2=opt("Years","Multiplier on original capital");
+  o2.scales.x={...o2.scales.x,type:"category",ticks:{color:mut,maxTicksLimit:12}};
+  o2.interaction={mode:"index",intersect:false};
+  o2.plugins.tooltip={mode:"index",intersect:false,callbacks:{
+    title:i=>"Year "+i[0].label,
+    label:i=>i.dataset.label+": "+fx(i.parsed.y),
+    afterBody:i=>{if(i.length<2)return"";const df=i[0].parsed.y-i[1].parsed.y;return["Difference (1 − 2): "+sg(df),"Option "+(df>=0?1:2)+" wins"]}}};
+  if(!ch1){ch1=new Chart(c1el,{type:"scatter",data:d1,options:o1,plugins:[region]});ch2=new Chart(document.getElementById("c2"),{type:"line",data:d2,options:o2,plugins:[hmark]})}
+  else{ch1.data=d1;ch1.options=o1;ch1.update();ch2.data=d2;ch2.options=o2;ch2.update()}
+  drawOv();showTip();
+}
+draw();
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change",()=>requestDraw());
+</script>
+</body>
+</html>
